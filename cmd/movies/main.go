@@ -4,11 +4,14 @@ import (
 	"database/sql"
 	"fmt"
 	"log"
+	"os"
+	"strconv"
 
 	_ "github.com/duckdb/duckdb-go/v2"
 )
 
 const databasePath = "data/movies.duckdb?access_mode=read_only"
+const defaultGenreLimit = 5
 const genreRankingsQuery = `
 	SELECT
 		g.genre,
@@ -18,15 +21,21 @@ const genreRankingsQuery = `
 	JOIN movies AS m ON g.movie_id = m.movie_id
 	GROUP BY g.genre
 	ORDER BY average_rank DESC, g.genre ASC
+	LIMIT ?
 `
 
 func main() {
-	if err := run(); err != nil {
+	if err := run(os.Args[1:]); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run() error {
+func run(args []string) error {
+	limit, err := parseGenreLimit(args)
+	if err != nil {
+		return err
+	}
+
 	db, err := sql.Open("duckdb", databasePath)
 	if err != nil {
 		return fmt.Errorf("open database: %w", err)
@@ -45,21 +54,42 @@ func run() error {
 
 	fmt.Printf("Movies in database: %d\n", movieCount)
 
-	if err := printGenreRankings(db); err != nil {
+	if err := printGenreRankings(db, limit); err != nil {
 		return err
 	}
 
 	return nil
 }
 
-func printGenreRankings(db *sql.DB) error {
-	rows, err := db.Query(genreRankingsQuery)
+func parseGenreLimit(args []string) (int, error) {
+	if len(args) == 0 {
+		return defaultGenreLimit, nil
+	}
+
+	if len(args) > 1 {
+		return 0, fmt.Errorf("usage: movies [number-of-genres]")
+	}
+
+	limit, err := strconv.Atoi(args[0])
+	if err != nil {
+		return 0, fmt.Errorf("number of genres must be a whole number")
+	}
+
+	if limit < 1 {
+		return 0, fmt.Errorf("number of genres must be at least 1")
+	}
+
+	return limit, nil
+}
+
+func printGenreRankings(db *sql.DB, limit int) error {
+	rows, err := db.Query(genreRankingsQuery, limit)
 	if err != nil {
 		return fmt.Errorf("query genre rankings: %w", err)
 	}
 	defer rows.Close()
 
-	fmt.Println("\nAverage movie rank by genre:")
+	fmt.Printf("\nTop %d genres by average movie rank:\n", limit)
 	fmt.Printf("%-15s %12s %14s\n", "Genre", "Movie Count", "Average Rank")
 
 	for rows.Next() {
