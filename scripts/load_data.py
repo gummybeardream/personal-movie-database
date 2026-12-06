@@ -142,7 +142,7 @@ def create_database(
             ("genres", genres),
             ("roles", roles),
         )
-    
+
         for table_name, frame in tables:
             view_name = f"{table_name}_frame"
             connection.register(view_name, frame)
