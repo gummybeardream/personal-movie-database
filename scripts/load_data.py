@@ -1,14 +1,18 @@
 from pathlib import Path
 
+import duckdb
 import polars as pl
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = PROJECT_ROOT / "data"
+SCHEMA_PATH = PROJECT_ROOT / "sql" / "schema.sql"
+DATABASE_PATH = DATA_DIR / "movies.duckdb"
 MOVIES_PATH = DATA_DIR / "aan520_w5a_movies2000After.csv"
 ACTORS_PATH = DATA_DIR / "aan520_w5a_actors2000After.csv"
 GENRES_PATH = DATA_DIR / "aan520_w5a_genres2000After.csv"
 ROLES_PATH = DATA_DIR / "aan520_w5a_roles2000After.csv"
+
 
 def print_summary(name: str, frame: pl.DataFrame) -> None:
     print(name)
@@ -114,6 +118,63 @@ def validate_foreign_key(
     )
 
 
+def create_database(
+    movies: pl.DataFrame,
+    actors: pl.DataFrame,
+    genres: pl.DataFrame,
+    roles: pl.DataFrame,
+) -> None:
+    if DATABASE_PATH.exists():
+        print(f"Removing existing database: {DATABASE_PATH}")
+        DATABASE_PATH.unlink()
+
+    schema_sql = SCHEMA_PATH.read_text(encoding="utf-8")
+    connection = duckdb.connect(str(DATABASE_PATH))
+
+    try:
+        connection.execute("BEGIN TRANSACTION")
+        connection.execute(schema_sql)
+
+        tables = (
+            ("movies", movies),
+            ("actors", actors),
+            ("genres", genres),
+            ("roles", roles),
+        )
+
+        for table_name, frame in tables:
+            view_name = f"{table_name}_frame"
+            connection.register(view_name, frame)
+            connection.execute(
+                f"INSERT INTO {table_name} SELECT * FROM {view_name}"
+            )
+        
+        for table_name, frame in tables:
+            stored_count = connection.execute(
+                f"SELECT COUNT(*) FROM {table_name}"
+            ).fetchone()[0]
+
+            if stored_count != frame.height:
+                raise ValueError(
+                    f"{table_name} contains {stored_count} rows; "
+                    f"expected {frame.height}"
+                )
+
+            print(
+                f"{table_name}: stored {stored_count} rows"
+            )
+
+        connection.execute("COMMIT")
+        print(f"Created database: {DATABASE_PATH}")
+
+    except Exception:
+        connection.execute("ROLLBACK")
+        raise
+
+    finally:
+        connection.close()
+
+
 def main() -> None:
     movies = pl.read_csv(
         MOVIES_PATH,
@@ -212,6 +273,8 @@ def main() -> None:
 
     validate_movie_values(movies)
     validate_actor_values(actors)
+
+    create_database(movies, actors, genres, roles)
 
     print_summary("Movies", movies)
     print_summary("Actors", actors)
