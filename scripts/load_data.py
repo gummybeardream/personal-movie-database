@@ -123,13 +123,14 @@ def create_database(
     actors: pl.DataFrame,
     genres: pl.DataFrame,
     roles: pl.DataFrame,
+    database_path: Path = DATABASE_PATH,
 ) -> None:
-    if DATABASE_PATH.exists():
-        print(f"Removing existing database: {DATABASE_PATH}")
-        DATABASE_PATH.unlink()
+    if database_path.exists():
+        print(f"Removing existing database: {database_path}")
+        database_path.unlink()
 
     schema_sql = SCHEMA_PATH.read_text(encoding="utf-8")
-    connection = duckdb.connect(str(DATABASE_PATH))
+    connection = duckdb.connect(str(database_path))
 
     try:
         connection.execute("BEGIN TRANSACTION")
@@ -141,14 +142,14 @@ def create_database(
             ("genres", genres),
             ("roles", roles),
         )
-
+    
         for table_name, frame in tables:
             view_name = f"{table_name}_frame"
             connection.register(view_name, frame)
             connection.execute(
                 f"INSERT INTO {table_name} SELECT * FROM {view_name}"
             )
-        
+
         for table_name, frame in tables:
             stored_count = connection.execute(
                 f"SELECT COUNT(*) FROM {table_name}"
@@ -165,7 +166,7 @@ def create_database(
             )
 
         connection.execute("COMMIT")
-        print(f"Created database: {DATABASE_PATH}")
+        print(f"Created database: {database_path}")
 
     except Exception:
         connection.execute("ROLLBACK")
